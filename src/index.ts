@@ -18,21 +18,22 @@ export default function useSound<T = any>(
 ) {
   const HowlConstructor = React.useRef<HowlStatic | null>(null);
   const isMounted = React.useRef(false);
+  const soundRef = React.useRef<Howl | null>(null);
 
   const [duration, setDuration] = React.useState<number | null>(null);
 
   const [sound, setSound] = React.useState<Howl | null>(null);
 
   const handleLoad = function() {
+    if (!isMounted.current) return;
+
     if (typeof onload === 'function') {
       // @ts-ignore
       onload.call(this);
     }
 
-    if (isMounted.current) {
-      // @ts-ignore
-      setDuration(this.duration() * 1000);
-    }
+    // @ts-ignore
+    setDuration(this.duration() * 1000);
 
     // @ts-ignore
     setSound(this);
@@ -40,15 +41,16 @@ export default function useSound<T = any>(
 
   // We want to lazy-load Howler, since sounds can't play on load anyway.
   useOnMount(() => {
+    let cancelled = false;
     import('howler').then(mod => {
-      if (!isMounted.current) {
+      if (!cancelled) {
         // Depending on the module system used, `mod` might hold
         // the export directly, or it might be under `default`.
         HowlConstructor.current = mod.Howl ?? mod.default.Howl;
 
         isMounted.current = true;
 
-        new HowlConstructor.current({
+        soundRef.current = new HowlConstructor.current({
           src: Array.isArray(src) ? src : [src],
           volume,
           rate: playbackRate,
@@ -59,7 +61,10 @@ export default function useSound<T = any>(
     });
 
     return () => {
+      cancelled = true;
       isMounted.current = false;
+      soundRef.current?.unload();
+      soundRef.current = null;
     };
   });
 
@@ -68,14 +73,14 @@ export default function useSound<T = any>(
   // tweak the sound
   React.useEffect(() => {
     if (HowlConstructor.current && sound) {
-      setSound(
-        new HowlConstructor.current({
-          src: Array.isArray(src) ? src : [src],
-          volume,
-          onload: handleLoad,
-          ...delegated,
-        })
-      );
+      soundRef.current?.unload();
+      soundRef.current = new HowlConstructor.current({
+        src: Array.isArray(src) ? src : [src],
+        volume,
+        onload: handleLoad,
+        ...delegated,
+      });
+      setSound(soundRef.current);
     }
     // The linter wants to run this effect whenever ANYTHING changes,
     // but very specifically I only want to recreate the Howl instance
